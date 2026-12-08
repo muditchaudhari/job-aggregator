@@ -34,6 +34,11 @@ class FakeFetcher:
         strategy: ScrapingStrategy = ScrapingStrategy.AUTO,
         headers: dict[str, str] | None = None,
         wait_for_selector: str | None = None,
+        # Mirrors Fetcher.fetch: accepted and ignored here, but it has to be
+        # in the signature or every adapter that overrides wait_until() fails
+        # against this double for a reason that has nothing to do with it.
+        wait_until: str | None = None,
+        settle_ms: int | None = None,
     ) -> FetchResult:
         self.requested.append((url, strategy))
         if url not in self.pages:

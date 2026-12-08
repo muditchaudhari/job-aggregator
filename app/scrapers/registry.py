@@ -18,6 +18,7 @@ from app.scrapers.adapters.greenhouse import GreenhouseScraper
 from app.scrapers.adapters.lever import LeverScraper
 from app.scrapers.adapters.oracle import OracleScraper
 from app.scrapers.adapters.phenom import PhenomScraper
+from app.scrapers.adapters.rippling import RipplingScraper
 from app.scrapers.adapters.smartrecruiters import SmartRecruitersScraper
 from app.scrapers.adapters.successfactors import SuccessFactorsScraper
 from app.scrapers.adapters.taleo import TaleoScraper
@@ -35,6 +36,7 @@ ADAPTERS: tuple[type[BaseScraper], ...] = (
     AshbyScraper,
     EightfoldScraper,
     UberScraper,
+    RipplingScraper,
     PhenomScraper,
     OracleScraper,
     WorkdayScraper,

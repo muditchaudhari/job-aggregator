@@ -124,12 +124,31 @@ class BaseScraper(ABC):
 
     # -- Steps -------------------------------------------------------------
 
+    def wait_until(self) -> str | None:
+        """Playwright load state to wait for, or ``None`` for the default.
+
+        Only worth overriding for a page that never reaches the configured
+        default: ``networkidle`` never fires on a site holding a socket or a
+        poll open, which turns a working board into a render timeout.
+        """
+        return None
+
+    def settle_ms(self) -> int | None:
+        """Extra wait after the listing selector appears, or ``None``.
+
+        For listings that stream in or apply their filters client side, where
+        the first row appearing does not mean the board is complete.
+        """
+        return None
+
     def fetch(self) -> FetchResult:
         """Retrieve the listing. Overridden by API-backed adapters."""
         return self.fetcher.fetch(
             self.company.career_url,
             strategy=self._effective_strategy(),
             wait_for_selector=self.wait_for_selector(),
+            wait_until=self.wait_until(),
+            settle_ms=self.settle_ms(),
         )
 
     @abstractmethod

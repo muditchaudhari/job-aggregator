@@ -78,6 +78,9 @@ class HtmlListingScraper(BaseScraper):
                 nxt = self.fetcher.fetch(
                     self._with_page(self.company.career_url, page),
                     strategy=first.strategy,
+                    wait_for_selector=self.wait_for_selector(),
+                    wait_until=self.wait_until(),
+                    settle_ms=self.settle_ms(),
                 )
             except Exception as exc:
                 self.log.debug("html.pagination_stopped", page=page, error=str(exc))

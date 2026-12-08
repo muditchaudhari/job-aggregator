@@ -198,6 +198,8 @@ class Fetcher:
         strategy: ScrapingStrategy = ScrapingStrategy.AUTO,
         headers: dict[str, str] | None = None,
         wait_for_selector: str | None = None,
+        wait_until: str | None = None,
+        settle_ms: int | None = None,
     ) -> FetchResult:
         """Fetch ``url``, escalating to a render when the HTML is a shell.
 
@@ -214,7 +216,12 @@ class Fetcher:
             raise RateLimitedError("rate limit budget exhausted", domain=domain)
 
         if strategy is ScrapingStrategy.PLAYWRIGHT:
-            return self._render(url, wait_for_selector=wait_for_selector)
+            return self._render(
+                url,
+                wait_for_selector=wait_for_selector,
+                wait_until=wait_until,
+                settle_ms=settle_ms,
+            )
 
         result = self._retrying_http_get(url, headers=headers)
 
@@ -226,7 +233,12 @@ class Fetcher:
                 url=url,
                 reason="spa" if result.looks_like_spa else "blocked",
             )
-            return self._render(url, wait_for_selector=wait_for_selector)
+            return self._render(
+                url,
+                wait_for_selector=wait_for_selector,
+                wait_until=wait_until,
+                settle_ms=settle_ms,
+            )
 
         return result
 
@@ -404,7 +416,14 @@ class Fetcher:
             raise TransientFetchError("origin error", url=url, status=status)
         raise PermanentFetchError("unexpected status", url=url, status=status)
 
-    def _render(self, url: str, *, wait_for_selector: str | None = None) -> FetchResult:
+    def _render(
+        self,
+        url: str,
+        *,
+        wait_for_selector: str | None = None,
+        wait_until: str | None = None,
+        settle_ms: int | None = None,
+    ) -> FetchResult:
         from app.scrapers.browser import browser_page
 
         domain = registrable_domain(url)
@@ -416,7 +435,14 @@ class Fetcher:
             try:
                 response = page.goto(
                     url,
-                    wait_until=self._settings.playwright_wait_until,
+                    # Per-adapter override, because "networkidle" is wrong for
+                    # a page that never goes idle: one holding an analytics
+                    # socket or a poll open never fires the event and the whole
+                    # render times out, reporting a working board as a fetch
+                    # failure. Such an adapter asks for "domcontentloaded" and
+                    # relies on wait_for_selector below to know the listing
+                    # actually arrived.
+                    wait_until=wait_until or self._settings.playwright_wait_until,
                     timeout=self._settings.scrape_render_timeout_seconds * 1000,
                 )
             except Exception as exc:
@@ -433,6 +459,17 @@ class Fetcher:
                     logger.debug(
                         "render.selector_absent", url=url, selector=wait_for_selector
                     )
+
+            if settle_ms:
+                # wait_for_selector returns on the FIRST matching node, which on
+                # a list that streams in means snapshotting a partial board --
+                # and on a list whose filters are applied client side, means
+                # snapshotting it before they are. Measured on Rippling: the
+                # same page yielded 18, 22 and 50 of 50 rows across runs, and
+                # the unsettled snapshots also carried the *unfiltered* result
+                # count. Adapters that cannot wait on network idle ask for a
+                # settle instead.
+                page.wait_for_timeout(settle_ms)
 
             html = page.content()
             final_url = page.url

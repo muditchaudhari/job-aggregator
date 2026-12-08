@@ -123,6 +123,25 @@ https://job-boards.greenhouse.io/agoda | Agoda
 # behind it is SmartRecruiters, which has a public API and no bot wall.
 https://jobs.smartrecruiters.com/servicenow | ServiceNow
 
+# Rippling is DELIBERATELY NOT ENABLED. The adapter exists and extracts
+# cleanly (app/scrapers/adapters/rippling.py), but the board cannot be
+# filtered from a cold page load, which is the only kind of load a scraper
+# does. Measured 2026-12-08: a fresh browser context requesting
+# `?location[0]=Bangalore,%20India` is served "734 roles across all
+# departments in all locations" -- 9 of 9 trials, every encoding, with an 8s
+# settle. The same URL filters correctly to 81 roles in a context that has
+# already navigated once, so the filters are applied on client-side route
+# changes and a cold request's query string is ignored.
+#
+# Enabling it anyway would mean 50 arbitrary rows off a 734-role global board
+# -- Dublin, Chicago, Wyoming -- with no pagination to reach the rest. That is
+# worse than absent: it is alerts for jobs on the wrong continent.
+#
+# To finish this, the adapter needs to drive the filter UI (load the board,
+# click Location, pick the city) rather than pass a query string, which needs
+# a click-through capability the fetcher does not have today.
+# https://www.rippling.com/en-IN/careers/open-roles?location%5B0%5D=Bangalore%2C%20India | Rippling
+
 # A hand-built careers page with no recognisable ATS, for watching the
 # self-learning path work. Local only — it points at your own machine, so it
 # fails on a hosted run. Uncomment after `make demo-page` in another terminal.

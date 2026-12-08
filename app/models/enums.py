@@ -24,6 +24,7 @@ class ATSType(StrEnum):
     EIGHTFOLD = "eightfold"
     UBER = "uber"
     ORACLE = "oracle"
+    RIPPLING = "rippling"
     CUSTOM_REACT = "custom_react"
     GENERIC_HTML = "generic_html"
     UNKNOWN = "unknown"

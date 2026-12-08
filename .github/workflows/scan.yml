@@ -180,9 +180,28 @@ jobs:
         with:
           path: site
 
+      # GitHub's artifact metadata API is eventually consistent, and
+      # deploy-pages does not retry the lookup: it lists this run's artifacts,
+      # gets "Found 0 artifact(s)" and fails outright. Measured on run
+      # 48012893690 — upload-pages-artifact reported "github-pages
+      # successfully finalized" at 07:45:38.534 and deploy-pages listed zero
+      # artifacts at 07:45:38.930, 0.4s later. A short settle makes losing
+      # that race much less likely.
+      - name: Let the artifact register
+        if: ${{ always() && !inputs.test_email }}
+        run: sleep 15
+
       - name: Deploy dashboard
         if: ${{ always() && !inputs.test_email }}
         id: deployment
+        # Deliberately non-fatal. By the time this runs the scan, the emails
+        # and the state save have all already succeeded, so letting a Pages
+        # hiccup fail the job sends a "workflow failed" mail about a run that
+        # did its actual work — which is what it did for 8 of 60 runs. A
+        # missed deploy self-heals: the next scan republishes the page. The
+        # page carries its own "generated <time>" stamp, so if deploys ever
+        # break for real, a stale dashboard is visible on the dashboard.
+        continue-on-error: true
         uses: actions/deploy-pages@v4
 
       # Skipped on a test-email run: that run does not scan, so saving would
