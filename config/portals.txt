@@ -95,6 +95,12 @@ https://jobs.standardchartered.com/search/?facetFilters=%7B%22jobLocationCity%22
 https://www.wellsfargojobs.com/en/jobs/?search=&country=India&location=BENGALURU&pagesize=50 | Wells Fargo | ladder=banking
 https://jobs.ashbyhq.com/bureau | Bureau
 https://job-boards.greenhouse.io/coinbase | Coinbase
+# Eightfold on one of Eightfold's own hosts rather than the employer's,
+# so the tenant cannot be read off the hostname the way Microsoft's is.
+# The URL carries no domain= either, so the adapter reads it out of the
+# board's own page once per scan. Filters are applied server-side: this
+# URL is 24 postings against 427 unfiltered.
+https://paypal.eightfold.ai/careers?start=0&location=Bengaluru%2C+Karnataka%2C+IN&sort_by=distance&filter_distance=80&filter_include_remote=1&filter_include_relocation=0 | PayPal
 
 # --- Indian product ------------------------------------------------------
 https://jobs.lever.co/meesho | Meesho
