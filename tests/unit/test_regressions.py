@@ -1071,3 +1071,122 @@ class TestBootstrapCardJobLayout:
         jobs = self._extract(self.CARD.replace("card card-job", "job-card"))
 
         assert jobs and jobs[0].title == "Senior Software Engineer"
+
+
+class TestBodyMarkersAreCaseInsensitive:
+    """A marker written in the platform's own casing used to be unmatchable.
+
+    ``matches_body`` lowered the page and compared the markers verbatim, so a
+    marker containing a capital letter could never match anything. All three
+    of Oracle's were written as the platform spells them --
+    ``CandidateExperience``, ``hcmRestApi``, ``recruitingCEJobRequisitions``
+    -- which meant Oracle was never once detected from a page body.
+
+    The visible cost was a tenant behind a vanity domain:
+    careers.americanexpress.com has no oraclecloud.com host to match on, so
+    with its body markers dead it fell through to generic HTML, extracted
+    nothing from an Oracle shell, and was eventually paused by the failure
+    backoff. The adapter had worked the whole time.
+    """
+
+    def test_a_mixed_case_marker_matches_a_lowercase_page(self) -> None:
+        from app.scrapers.adapters.oracle import OracleScraper
+
+        assert OracleScraper.matches_body("...candidateexperience...") is True
+
+    def test_a_mixed_case_marker_matches_its_own_casing(self) -> None:
+        from app.scrapers.adapters.oracle import OracleScraper
+
+        assert OracleScraper.matches_body("...CandidateExperience...") is True
+
+    def test_no_adapter_carries_an_unmatchable_marker(self) -> None:
+        """The class of bug, not just the instance of it."""
+        from app.scrapers.registry import ADAPTERS
+
+        for adapter in ADAPTERS:
+            for marker in adapter.body_markers:
+                assert adapter.matches_body(f"x{marker}x"), (
+                    f"{adapter.__name__} cannot match its own marker {marker!r}"
+                )
+
+    def test_a_vanity_domain_oracle_board_is_detected_from_its_body(self) -> None:
+        from app.scrapers.detection import detect_from_body
+
+        body = (
+            '<html><head><script src="/fscmUI/CandidateExperience/x.js">'
+            "</script></head><body></body></html>"
+        )
+        result = detect_from_body(body, "https://careers.example.com/en/sites/CX_1/jobs")
+        assert result is not None
+        assert result.ats_type is ATSType.ORACLE
+
+
+class TestInlineScriptIsNotReadingMatter:
+    """A shell that inlines its bundle used to look content-rich.
+
+    ``_text_volume`` estimated visible characters as ``len(text) - tags * 12``,
+    which counts an inlined JavaScript bundle as prose. Salesforce's careers
+    page is 120 KB of mostly inline script around the words "Skip to content":
+    it scored 118,687 visible characters against 44 real ones, so
+    ``looks_like_spa`` stayed false, the page was never rendered, and a board
+    of 70 postings was read as empty on every scan until the backoff paused
+    it.
+
+    ``looks_blocked`` reads the same number, so a challenge page padded with
+    script was mis-measured the same way.
+    """
+
+    @staticmethod
+    def _result(html: str):
+        from app.models.enums import ScrapingStrategy
+        from app.scrapers.fetcher import FetchResult
+
+        return FetchResult(
+            url="https://x.test/jobs",
+            final_url="https://x.test/jobs",
+            status_code=200,
+            text=html,
+            content_type="text/html",
+            strategy=ScrapingStrategy.HTTP,
+            fetch_ms=0,
+        )
+
+    def test_inline_script_does_not_count_as_visible_text(self) -> None:
+        html = "<html><body><script>" + ("var x=1;" * 5000) + "</script>hi</body></html>"
+        assert self._result(html)._text_volume < 100
+
+    def test_inline_style_does_not_count_as_visible_text(self) -> None:
+        html = (
+            "<html><head><style>"
+            + (".a{color:red}" * 4000)
+            + "</style></head><body>hi</body></html>"
+        )
+        assert self._result(html)._text_volume < 100
+
+    def test_real_prose_still_counts(self) -> None:
+        html = "<html><body><p>" + ("a job posting about engineering " * 200) + "</p></body></html>"
+        assert self._result(html)._text_volume > 5000
+
+    def test_a_shell_is_flagged_even_without_a_framework_marker(self) -> None:
+        """Salesforce's shell matches none of the framework markers, so a
+        marker-only rule leaves it unrendered. Waiting for the marker list to
+        grow is how a working board stays silently empty."""
+        html = (
+            "<html><head><script>"
+            + ("window.config={a:1};" * 2000)
+            + "</script></head><body><a href='#main'>Skip to content</a></body></html>"
+        )
+        result = self._result(html)
+        assert len(result.text) > 20_000
+        assert result.looks_like_spa is True
+
+    def test_a_content_rich_page_is_not_flagged_as_a_shell(self) -> None:
+        html = (
+            "<html><head><script>"
+            + ("var x=1;" * 2000)
+            + "</script></head><body>"
+            + ("<p>Senior Backend Engineer, Bengaluru</p>" * 200)
+            + "</body></html>"
+        )
+        result = self._result(html)
+        assert result.looks_like_spa is False

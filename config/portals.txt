@@ -44,6 +44,8 @@ https://www.deshawindia.com/careers/work-with-us | D. E. Shaw India
 # Keep the locationId: without it the query returns the whole global board.
 https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/jobs?location=Bengaluru%2C+Karnataka%2C+India&locationId=300000081145775&locationLevel=city&mode=location&radius=25&radiusUnit=MI | JPMorgan Chase | ladder=banking
 https://jobs.uber.com/en/jobs/?location=Bengaluru&radius=100 | Uber
+# Bot-walled; see the note above Barclays. The board is client-rendered,
+# so there is nothing in the served HTML either way.
 https://www.salesforce.com/company/careers/jobs/?country=India&region=Karn%C4%81taka&location=Bangalore&page=1 | Salesforce
 
 # --- Fintech & payments ----------------------------------------------------
@@ -56,6 +58,20 @@ https://careers.mastercard.com/us/en/search-results | Mastercard | ladder=bankin
 # Workday takes filters as appliedFacets, not query parameters, and the adapter
 # translates them. Keep the facet: Target has 2,000 postings worldwide and 67
 # in India, and an unfiltered fetch truncates at the pagination cap instead.
+# BOT-WALLED, measured 2026-12-09. These four answer an automated client
+# with a JavaScript interstitial instead of their data -- Workday's reads
+# "Security Check: enable JavaScript and cookies to continue" and arrives with
+# a 429, so the tool reads it as throttling and backs off until the failure
+# count pauses the board. Salesforce refuses a headless browser outright: its
+# render returns 316 bytes of "access denied", while the same page serves 70
+# postings to an ordinary browser.
+#
+# They are left here, and left paused, on purpose. Removing the lines would
+# drop them off the dashboard, which would read as "not being watched" rather
+# than "cannot be read" -- and silence is the failure mode this tool exists to
+# avoid. Getting through means defeating bot detection, which is a decision
+# for you and not a bug to fix. Nothing in the adapters is wrong: Expedia and
+# Visa are the same Workday adapter against tenants that answer normally.
 https://barclays.wd3.myworkdayjobs.com/External_Career_Site_Barclays | Barclays | ladder=banking
 https://citi.wd5.myworkdayjobs.com/2?Country_and_Jurisdiction=c4f78be1a8f14da0ab49ce1162348a5e | Citi | ladder=banking
 
@@ -64,6 +80,7 @@ https://job-boards.greenhouse.io/databricks | Databricks
 https://jobs.ashbyhq.com/snowflake | Snowflake
 https://job-boards.greenhouse.io/rubrik | Rubrik
 https://job-boards.greenhouse.io/zscaler | Zscaler
+# Bot-walled too; see the note above Barclays.
 https://target.wd5.myworkdayjobs.com/targetcareers?Location_Country=c4f78be1a8f14da0ab49ce1162348a5e | Target
 https://expedia.wd108.myworkdayjobs.com/search | Expedia
 https://careers.qualcomm.com/careers | Qualcomm

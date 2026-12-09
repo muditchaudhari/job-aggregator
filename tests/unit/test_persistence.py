@@ -8,7 +8,12 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from app.models.enums import NotificationChannel, NotificationStatus
+from app.models.enums import (
+    ATSType,
+    NotificationChannel,
+    NotificationStatus,
+    ScrapingStrategy,
+)
 from app.models.job import Job
 from app.repositories.company import CompanyRepository
 from app.repositories.job import JobRepository
@@ -157,6 +162,74 @@ class TestScheduling:
         db_session.commit()
         assert company.is_active is False
         assert CompanyRepository(db_session).get(company.id) is not None
+
+
+class TestResume:
+    """Un-pausing a portal the failure backoff switched off."""
+
+    def _pause(self, db_session: Session, company: Any) -> None:
+        CompanyRepository(db_session).deactivate(company, "test")
+        company.consecutive_failures = 5
+        db_session.flush()
+
+    def test_resume_clears_the_pause(
+        self, db_session: Session, company: Any
+    ) -> None:
+        self._pause(db_session, company)
+        CompanyRepository(db_session).reactivate(company)
+        assert company.is_active is True
+        assert company.last_error is None
+
+    def test_resume_clears_the_failure_count(
+        self, db_session: Session, company: Any
+    ) -> None:
+        """Left at the threshold, the next failure re-pauses immediately --
+        which makes a resume worth one attempt rather than a fresh start."""
+        self._pause(db_session, company)
+        CompanyRepository(db_session).reactivate(company)
+        assert company.consecutive_failures == 0
+
+    def test_resume_makes_the_portal_due_again(
+        self, db_session: Session, company: Any
+    ) -> None:
+        """The backoff pushes next_scrape_at up to a week out, so a resumed
+        portal that kept it would not be tried for days."""
+        company.consecutive_failures = 30
+        company.scrape_interval_minutes = 60
+        company.schedule_next(failed=True)
+        self._pause(db_session, company)
+        CompanyRepository(db_session).reactivate(company)
+        db_session.commit()
+        assert company.id in {
+            c.id for c in CompanyRepository(db_session).due_for_scrape()
+        }
+
+    def test_resume_keeps_the_platform_by_default(
+        self, db_session: Session, company: Any
+    ) -> None:
+        company.ats_type = ATSType.GREENHOUSE
+        self._pause(db_session, company)
+        CompanyRepository(db_session).reactivate(company)
+        assert company.ats_type is ATSType.GREENHOUSE
+
+    def test_redetect_forgets_a_wrong_platform(
+        self, db_session: Session, company: Any
+    ) -> None:
+        """For a board paused *because* it was misidentified: clearing the
+        pause alone would send it straight back to the wrong adapter."""
+        company.ats_type = ATSType.GENERIC_HTML
+        self._pause(db_session, company)
+        CompanyRepository(db_session).reactivate(company, redetect=True)
+        assert company.ats_type is ATSType.UNKNOWN
+        assert company.scraping_strategy is ScrapingStrategy.AUTO
+
+    def test_paused_lists_only_paused_portals(
+        self, db_session: Session, company: Any
+    ) -> None:
+        repository = CompanyRepository(db_session)
+        assert company.id not in {c.id for c in repository.paused()}
+        self._pause(db_session, company)
+        assert company.id in {c.id for c in repository.paused()}
 
 
 class TestNotificationIdempotency:

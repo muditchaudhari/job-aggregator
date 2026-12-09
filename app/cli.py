@@ -319,6 +319,48 @@ def cmd_sync(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_resume(args: argparse.Namespace) -> int:
+    """Un-pause portals the failure backoff switched off.
+
+    The backoff pauses a portal after enough consecutive failures and nothing
+    turns it back on, so after fixing whatever broke -- a URL, a filter, an
+    adapter -- the portal stays silent and looks like it is simply finding
+    nothing. This is the way back.
+
+    Nothing here verifies the fix: the next scan does that, and a portal that
+    is still broken will be paused again. ``--redetect`` is for the case where
+    the stored platform is itself the fault, since clearing the pause alone
+    would send the board to the same wrong adapter.
+    """
+    config = load(Path(args.config))
+    with session_scope() as session:
+        _sync_portals(session, config)
+        repository = CompanyRepository(session)
+
+        paused = list(repository.paused())
+        if args.names:
+            wanted = {n.strip().lower() for n in args.names}
+            chosen = [c for c in paused if (c.name or "").lower() in wanted]
+            unknown = wanted - {(c.name or "").lower() for c in paused}
+            for name in sorted(unknown):
+                print(f"  not paused (or not registered): {name}")
+        else:
+            chosen = paused
+
+        if not chosen:
+            print("nothing to resume")
+            return 0
+
+        for company in chosen:
+            was = str(company.ats_type)
+            repository.reactivate(company, redetect=args.redetect)
+            note = f" · will re-detect (was {was})" if args.redetect else ""
+            print(f"  resumed {company.name}{note}")
+
+    print(f"{len(chosen)} portal(s) resumed; the next scan will try them again")
+    return 0
+
+
 def cmd_test_email(args: argparse.Namespace) -> int:
     """Send one sample alert through every configured channel.
 
@@ -775,6 +817,17 @@ def main(argv: list[str] | None = None) -> int:
     forget.add_argument("ids", nargs="+", metavar="ID", help="e.g. REF088484W")
     forget.add_argument("--company", help="restrict to one portal, by name")
     forget.set_defaults(func=cmd_forget)
+
+    resume = sub.add_parser(
+        "resume", help="un-pause portals switched off by the failure backoff"
+    )
+    resume.add_argument("names", nargs="*", metavar="NAME",
+                        help="portal names; omit for every paused portal")
+    resume.add_argument("--config", default="config")
+    resume.add_argument("--redetect", action="store_true",
+                        help="also forget the stored platform, for a board "
+                             "paused because it was misidentified")
+    resume.set_defaults(func=cmd_resume)
 
     dash = sub.add_parser("dashboard", help="write the portal-health page")
     dash.add_argument("--config", default="config")

@@ -243,12 +243,23 @@ class BaseScraper(ABC):
     @classmethod
     def matches_host(cls, url: str) -> bool:
         lowered = url.lower()
-        return any(marker in lowered for marker in cls.host_markers)
+        return any(marker.lower() in lowered for marker in cls.host_markers)
 
     @classmethod
     def matches_body(cls, body: str) -> bool:
+        """Whether any marker appears in the page source, case ignored.
+
+        Both sides are lowered. Lowering only the haystack made every marker
+        carrying a capital letter unmatchable, which is not a theoretical
+        hazard: all three of Oracle's were written in the platform's own
+        casing (``CandidateExperience``, ``hcmRestApi``), so Oracle was never
+        once detected from a page body. A tenant behind a vanity domain --
+        careers.americanexpress.com, with no oraclecloud.com host to match on
+        -- had nothing left to be recognised by, fell through to generic HTML,
+        extracted nothing, and was eventually paused by the failure backoff.
+        """
         lowered = body[:200_000].lower()
-        return any(marker in lowered for marker in cls.body_markers)
+        return any(marker.lower() in lowered for marker in cls.body_markers)
 
     def _job_uuid(self) -> uuid.UUID:  # pragma: no cover - trivial helper
         return uuid.uuid4()

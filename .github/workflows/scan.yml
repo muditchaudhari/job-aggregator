@@ -24,6 +24,14 @@ on:
         description: "Requisition ids to forget before scanning, space separated (replays their alert)"
         type: string
         default: ""
+      resume:
+        description: "Portal names to un-pause before scanning, or 'all' (quote names with spaces)"
+        type: string
+        default: ""
+      resume_redetect:
+        description: "With resume: also forget the stored platform, for a board paused because it was misidentified"
+        type: boolean
+        default: false
 
 # A slow scan must never overlap with the next scheduled one: two processes
 # writing the same SQLite database would fight for the write lock, and both
@@ -134,6 +142,31 @@ jobs:
         run: |
           mkdir -p state
           python -m app.cli forget $FORGET_IDS
+
+      # The failure backoff pauses a portal after enough consecutive failures
+      # and nothing turns it back on, so a portal stays silent after whatever
+      # broke it is fixed. The paused flag lives in the scan database restored
+      # above, not in the repository, so clearing it has to happen here.
+      - name: Resume paused portals
+        if: ${{ !inputs.test_email && inputs.resume != '' }}
+        # Through the environment for the same reason as the forget step above.
+        env:
+          RESUME_NAMES: ${{ inputs.resume }}
+          RESUME_REDETECT: ${{ inputs.resume_redetect }}
+        run: |
+          mkdir -p state
+          flags=""
+          if [ "$RESUME_REDETECT" = "true" ]; then flags="--redetect"; fi
+          if [ "$RESUME_NAMES" = "all" ]; then
+            python -m app.cli resume $flags
+          else
+            # Names can contain spaces ("American Express"), so each one is
+            # taken as a whole line rather than split on whitespace.
+            printf '%s\n' "$RESUME_NAMES" | tr ',' '\n' | while IFS= read -r name; do
+              [ -n "$name" ] || continue
+              python -m app.cli resume $flags "$name"
+            done
+          fi
 
       - name: Scan and notify
         if: ${{ !inputs.test_email }}

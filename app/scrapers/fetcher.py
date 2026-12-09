@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import random
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -72,6 +73,14 @@ _BOT_WALL_MARKERS = (
 #: the page is also devoid of content.
 _WEAK_BOT_WALL_MARKERS = ("captcha", "recaptcha", "bot detection", "unusual traffic")
 
+#: Inline script and style bodies are markup, not reading matter.
+_SCRIPT_OR_STYLE_RE = re.compile(
+    r"<(script|style|noscript)\b[^>]*>.*?</\1\s*>", re.IGNORECASE | re.DOTALL
+)
+_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+_TAG_RE = re.compile(r"<[^>]*>")
+_WHITESPACE_RE = re.compile(r"\s+")
+
 #: Signals that a document is a client-rendered shell: near-empty body, but a
 #: large JavaScript payload. Used to escalate HTTP → Playwright automatically.
 _SPA_MARKERS = (
@@ -99,6 +108,8 @@ class FetchResult:
     headers: dict[str, str] = field(default_factory=dict)
     #: Parsed body when the response was JSON — the tier-1 path.
     json_body: Any | None = None
+    #: Memoised visible-character count; see :attr:`_text_volume`.
+    _visible_chars: int | None = field(default=None, repr=False, compare=False)
 
     @property
     def is_json(self) -> bool:
@@ -115,7 +126,16 @@ class FetchResult:
         """
         lowered = self.text.lower()
         has_marker = any(marker in lowered for marker in _SPA_MARKERS)
-        return has_marker and self._text_volume < 2000
+        volume = self._text_volume
+        if has_marker:
+            return volume < 2000
+        # No framework marker, so fall back to the shape itself: a document
+        # the server took kilobytes to send, carrying next to nothing a reader
+        # could see, is a shell whatever built it. Salesforce's board renders
+        # 70 postings from a document whose visible text is "Skip to content",
+        # and matches none of the markers above -- waiting for a marker list
+        # to grow is how a working board stays silently empty.
+        return len(self.text) > 20_000 and volume < 500
 
     @property
     def looks_blocked(self) -> bool:
@@ -130,9 +150,24 @@ class FetchResult:
 
     @property
     def _text_volume(self) -> int:
-        """Rough count of visible characters, discounting markup."""
-        lowered = self.text.lower()
-        return len(lowered) - lowered.count("<") * 12
+        """How many characters of the document a reader would actually see.
+
+        Measured rather than estimated. The estimate this replaces was
+        ``len(text) - tags * 12``, which counts an inlined JavaScript bundle
+        as prose: Salesforce's careers shell is 120 KB of mostly inline script
+        around the words "Skip to content", and scored 118,687 against 44 real
+        ones. Every judgement built on this number -- whether the server sent
+        a shell, whether a short page is a bot wall -- was inverted on exactly
+        the pages that need it most.
+        """
+        if self._visible_chars is None:
+            body = _SCRIPT_OR_STYLE_RE.sub(" ", self.text)
+            body = _COMMENT_RE.sub(" ", body)
+            body = _TAG_RE.sub(" ", body)
+            # Cached: this is four passes over a document that can be most of
+            # a megabyte, and both looks_like_spa and looks_blocked ask for it.
+            self._visible_chars = len(_WHITESPACE_RE.sub(" ", body).strip())
+        return self._visible_chars
 
 
 class Fetcher:
